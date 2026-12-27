@@ -52,8 +52,12 @@ class IsValidValidator extends \Neos\Flow\Validation\Validator\AbstractValidator
             return;
         }
 
-        $recaptcha = new \ReCaptcha\ReCaptcha($this->options['secretKey']);
-        $resp = $recaptcha->verify($value, $_SERVER['REMOTE_ADDR'] ?? null);
+        $recaptcha = new \ReCaptcha\ReCaptcha($this->options['secretKey'] ?? '');
+        $remoteIp = $_SERVER['REMOTE_ADDR'] ?? null;
+        if (!is_string($remoteIp) || $remoteIp === '') {
+            $remoteIp = null;
+        }
+        $resp = $recaptcha->verify($value, $remoteIp);
 
         $errorMessage = !empty($this->options['errorMessage']) ? $this->options['errorMessage'] : 'Please check the box "I am not a robot" and try again.';
 

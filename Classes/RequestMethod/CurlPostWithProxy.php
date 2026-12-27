@@ -71,13 +71,27 @@ class CurlPostWithProxy implements RequestMethod
 
 
     /**
-     * Only needed if you want to override the defaults
+     * Only needed if you want to override the defaults.
      *
+     * Accepts either ($siteVerifyUrl) to match google/recaptcha 2.x or the legacy
+     * ($curl, $siteVerifyUrl) signature; a non-string first argument is ignored.
+     *
+     * @param mixed       $curl          Legacy Curl argument (ignored) or siteverify URL
      * @param string|null $siteVerifyUrl URL for reCAPTCHA siteverify API
+     *
+     * @throws \InvalidArgumentException
      */
-    public function __construct(?string $siteVerifyUrl = null)
+    public function __construct($curl = null, ?string $siteVerifyUrl = null)
     {
-        $this->siteVerifyUrl = $siteVerifyUrl ?? ReCaptcha::SITE_VERIFY_URL;
+        if (is_string($curl) && $siteVerifyUrl === null) {
+            $this->siteVerifyUrl = $curl;
+        } elseif (is_string($curl)) {
+            throw new \InvalidArgumentException(
+                'Pass the siteverify URL as either the first or second argument, not both.'
+            );
+        } else {
+            $this->siteVerifyUrl = $siteVerifyUrl ?? ReCaptcha::SITE_VERIFY_URL;
+        }
     }
 
     /**
@@ -103,7 +117,9 @@ class CurlPostWithProxy implements RequestMethod
             CURLINFO_HEADER_OUT    => false,
             CURLOPT_HEADER         => false,
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_PROXY          => $this->proxyHost,
             CURLOPT_PROXYPORT      => $this->proxyPort,
         ];
@@ -114,11 +130,15 @@ class CurlPostWithProxy implements RequestMethod
 
         $response = curl_exec($handle);
 
-        if (is_string($response)) {
-            return $response;
+        if (!is_string($response)) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
         }
 
-        return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
+        if (curl_getinfo($handle, CURLINFO_RESPONSE_CODE) !== 200) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_BAD_RESPONSE . '"]}';
+        }
+
+        return $response;
     }
 
     /**

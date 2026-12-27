@@ -84,7 +84,7 @@ class Recaptcha extends AbstractFormElement
         }
 
         $properties = $this->getProperties();
-        $recaptcha  = new \ReCaptcha\ReCaptcha($properties['secretKey'], $requestMethod);
+        $recaptcha  = new \ReCaptcha\ReCaptcha($properties['secretKey'] ?? '', $requestMethod);
 
         if (!empty($properties['expectedHostname'])) {
             $recaptcha->setExpectedHostname($properties['expectedHostname']);
@@ -97,49 +97,80 @@ class Recaptcha extends AbstractFormElement
         if (isset($properties['action'])) {
             $recaptcha->setExpectedAction($properties['action']);
         }
-        if (isset($properties['threshold']) && is_numeric($properties['threshold'])) {
-            $recaptcha->setScoreThreshold((float) $properties['threshold']);
+        if (isset($properties['threshold']) && $properties['threshold'] !== '') {
+            if (!is_numeric($properties['threshold'])) {
+                $this->addValidationError($properties);
+                return;
+            }
+            $threshold = (float) $properties['threshold'];
+            if (!is_finite($threshold) || $threshold < 0.0 || $threshold > 1.0) {
+                $this->addValidationError($properties);
+                return;
+            }
+            $recaptcha->setScoreThreshold($threshold);
         }
         /**
          * Optional
          */
-        if (isset($properties['timeout']) && is_numeric($properties['timeout'])) {
-            $recaptcha->setChallengeTimeout((int) $properties['timeout']);
+        if (isset($properties['timeout']) && $properties['timeout'] !== '') {
+            $timeout = is_bool($properties['timeout'])
+                ? false
+                : filter_var($properties['timeout'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($timeout === false) {
+                $this->addValidationError($properties);
+                return;
+            }
+            $recaptcha->setChallengeTimeout($timeout);
         }
 
-        $resp = $recaptcha->verify($elementValue, $_SERVER['REMOTE_ADDR'] ?? null);
+        $remoteIp = $_SERVER['REMOTE_ADDR'] ?? null;
+        if (!is_string($remoteIp) || $remoteIp === '') {
+            $remoteIp = null;
+        }
+        $resp = $recaptcha->verify($elementValue, $remoteIp);
 
         if ($resp->isSuccess() === false) {
+            $this->addValidationError($properties);
+        }
+    }
 
-            $processingRule =
-                $this
-                    ->getRootForm()
-                    ->getProcessingRule($this->getIdentifier());
-            /**
-             * If the Check failed and it's the V3-Captcha, identified by
-             * $properties['action'] it will return an diffrent Error.
-             * The Error 'Please check the box "I am not a robot" and try again.'
-             * Is not suitable for the V3 Captcha.
-             */
-            if (isset($properties['action'])) {
-                $processingRule
-                    ->getProcessingMessages()
-                    ->addError(
-                        new Error(
-                            'The reCaptcha-Check failed.',
-                            1221560719
-                        )
-                    );
-            } else {
-                $processingRule
-                    ->getProcessingMessages()
-                    ->addError(
-                        new Error(
-                            'Please check the box "I am not a robot" and try again.',
-                            1450180934
-                        )
-                    );
-            }
+    /**
+     * Add the validation error for a failed or misconfigured reCAPTCHA check.
+     *
+     * @param array $properties Form element properties
+     *
+     * @return void
+     */
+    protected function addValidationError(array $properties)
+    {
+        $processingRule =
+            $this
+                ->getRootForm()
+                ->getProcessingRule($this->getIdentifier());
+        /**
+         * If the Check failed and it's the V3-Captcha, identified by
+         * $properties['action'] it will return an diffrent Error.
+         * The Error 'Please check the box "I am not a robot" and try again.'
+         * Is not suitable for the V3 Captcha.
+         */
+        if (isset($properties['action'])) {
+            $processingRule
+                ->getProcessingMessages()
+                ->addError(
+                    new Error(
+                        'The reCaptcha-Check failed.',
+                        1221560719
+                    )
+                );
+        } else {
+            $processingRule
+                ->getProcessingMessages()
+                ->addError(
+                    new Error(
+                        'Please check the box "I am not a robot" and try again.',
+                        1450180934
+                    )
+                );
         }
     }
 
