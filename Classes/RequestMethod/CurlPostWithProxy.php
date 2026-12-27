@@ -4,7 +4,6 @@ namespace Wegmeister\Recaptcha\RequestMethod;
 
 use ReCaptcha\ReCaptcha;
 use ReCaptcha\RequestMethod;
-use ReCaptcha\RequestMethod\Curl;
 use ReCaptcha\RequestParameters;
 use Neos\Flow\Annotations as Flow;
 
@@ -14,13 +13,6 @@ use Neos\Flow\Annotations as Flow;
  */
 class CurlPostWithProxy implements RequestMethod
 {
-    /**
-     * Curl connection to the reCAPTCHA service
-     *
-     * @var Curl
-     */
-    private $curl;
-
     /**
      * URL for reCAPTCHA siteverify API
      *
@@ -79,15 +71,27 @@ class CurlPostWithProxy implements RequestMethod
 
 
     /**
-     * Only needed if you want to override the defaults
+     * Only needed if you want to override the defaults.
      *
-     * @param Curl   $curl          Curl resource
-     * @param string $siteVerifyUrl URL for reCAPTCHA siteverify API
+     * Accepts either ($siteVerifyUrl) to match google/recaptcha 2.x or the legacy
+     * ($curl, $siteVerifyUrl) signature; a non-string first argument is ignored.
+     *
+     * @param mixed       $curl          Legacy Curl argument (ignored) or siteverify URL
+     * @param string|null $siteVerifyUrl URL for reCAPTCHA siteverify API
+     *
+     * @throws \InvalidArgumentException
      */
-    public function __construct(Curl $curl = null, $siteVerifyUrl = null)
+    public function __construct($curl = null, ?string $siteVerifyUrl = null)
     {
-        $this->curl          = (is_null($curl)) ? new Curl() : $curl;
-        $this->siteVerifyUrl = (is_null($siteVerifyUrl)) ? ReCaptcha::SITE_VERIFY_URL : $siteVerifyUrl;
+        if (is_string($curl) && $siteVerifyUrl === null) {
+            $this->siteVerifyUrl = $curl;
+        } elseif (is_string($curl)) {
+            throw new \InvalidArgumentException(
+                'Pass the siteverify URL as either the first or second argument, not both.'
+            );
+        } else {
+            $this->siteVerifyUrl = $siteVerifyUrl ?? ReCaptcha::SITE_VERIFY_URL;
+        }
     }
 
     /**
@@ -99,7 +103,10 @@ class CurlPostWithProxy implements RequestMethod
      */
     public function submit(RequestParameters $params): string
     {
-        $handle = $this->curl->init($this->siteVerifyUrl);
+        $handle = curl_init($this->siteVerifyUrl);
+        if ($handle === false) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
+        }
 
         $options = [
             CURLOPT_POST           => true,
@@ -110,23 +117,28 @@ class CurlPostWithProxy implements RequestMethod
             CURLINFO_HEADER_OUT    => false,
             CURLOPT_HEADER         => false,
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_PROXY          => $this->proxyHost,
+            CURLOPT_PROXYPORT      => $this->proxyPort,
         ];
 
-        $options[CURLOPT_RETURNTRANSFER] = 1;
-        $options[CURLOPT_PROXY]          = $this->proxyHost;
-        $options[CURLOPT_PROXYPORT]      = $this->proxyPort;
-
-        $this->curl->setoptArray($handle, $options);
-
-        $response = $this->curl->exec($handle);
-        $this->curl->close($handle);
-
-        if ($response !== false) {
-            return $response;
+        if (curl_setopt_array($handle, $options) === false) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
         }
 
-        return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
+        $response = curl_exec($handle);
+
+        if (!is_string($response)) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
+        }
+
+        if (curl_getinfo($handle, CURLINFO_RESPONSE_CODE) !== 200) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_BAD_RESPONSE . '"]}';
+        }
+
+        return $response;
     }
 
     /**
