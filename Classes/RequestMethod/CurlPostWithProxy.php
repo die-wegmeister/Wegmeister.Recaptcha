@@ -4,7 +4,6 @@ namespace Wegmeister\Recaptcha\RequestMethod;
 
 use ReCaptcha\ReCaptcha;
 use ReCaptcha\RequestMethod;
-use ReCaptcha\RequestMethod\Curl;
 use ReCaptcha\RequestParameters;
 use Neos\Flow\Annotations as Flow;
 
@@ -14,13 +13,6 @@ use Neos\Flow\Annotations as Flow;
  */
 class CurlPostWithProxy implements RequestMethod
 {
-    /**
-     * Curl connection to the reCAPTCHA service
-     *
-     * @var Curl
-     */
-    private $curl;
-
     /**
      * URL for reCAPTCHA siteverify API
      *
@@ -81,13 +73,11 @@ class CurlPostWithProxy implements RequestMethod
     /**
      * Only needed if you want to override the defaults
      *
-     * @param Curl   $curl          Curl resource
-     * @param string $siteVerifyUrl URL for reCAPTCHA siteverify API
+     * @param string|null $siteVerifyUrl URL for reCAPTCHA siteverify API
      */
-    public function __construct(Curl $curl = null, $siteVerifyUrl = null)
+    public function __construct(?string $siteVerifyUrl = null)
     {
-        $this->curl          = (is_null($curl)) ? new Curl() : $curl;
-        $this->siteVerifyUrl = (is_null($siteVerifyUrl)) ? ReCaptcha::SITE_VERIFY_URL : $siteVerifyUrl;
+        $this->siteVerifyUrl = $siteVerifyUrl ?? ReCaptcha::SITE_VERIFY_URL;
     }
 
     /**
@@ -99,7 +89,10 @@ class CurlPostWithProxy implements RequestMethod
      */
     public function submit(RequestParameters $params): string
     {
-        $handle = $this->curl->init($this->siteVerifyUrl);
+        $handle = curl_init($this->siteVerifyUrl);
+        if ($handle === false) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
+        }
 
         $options = [
             CURLOPT_POST           => true,
@@ -111,18 +104,17 @@ class CurlPostWithProxy implements RequestMethod
             CURLOPT_HEADER         => false,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_PROXY          => $this->proxyHost,
+            CURLOPT_PROXYPORT      => $this->proxyPort,
         ];
 
-        $options[CURLOPT_RETURNTRANSFER] = 1;
-        $options[CURLOPT_PROXY]          = $this->proxyHost;
-        $options[CURLOPT_PROXYPORT]      = $this->proxyPort;
+        if (curl_setopt_array($handle, $options) === false) {
+            return '{"success": false, "error-codes": ["' . ReCaptcha::E_CONNECTION_FAILED . '"]}';
+        }
 
-        $this->curl->setoptArray($handle, $options);
+        $response = curl_exec($handle);
 
-        $response = $this->curl->exec($handle);
-        $this->curl->close($handle);
-
-        if ($response !== false) {
+        if (is_string($response)) {
             return $response;
         }
 

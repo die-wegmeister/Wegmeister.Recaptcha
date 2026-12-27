@@ -97,17 +97,17 @@ class Recaptcha extends AbstractFormElement
         if (isset($properties['action'])) {
             $recaptcha->setExpectedAction($properties['action']);
         }
-        if (isset($properties['threshold'])) {
-            $recaptcha->setScoreThreshold($properties['threshold']);
+        if (isset($properties['threshold']) && is_numeric($properties['threshold'])) {
+            $recaptcha->setScoreThreshold((float) $properties['threshold']);
         }
         /**
          * Optional
          */
-        if (isset($properties['timeout'])) {
-            $recaptcha->setChallengeTimeout($properties['timeout']);
+        if (isset($properties['timeout']) && is_numeric($properties['timeout'])) {
+            $recaptcha->setChallengeTimeout((int) $properties['timeout']);
         }
 
-        $resp = $recaptcha->verify($elementValue, $_SERVER['REMOTE_ADDR']);
+        $resp = $recaptcha->verify($elementValue, $_SERVER['REMOTE_ADDR'] ?? null);
 
         if ($resp->isSuccess() === false) {
 

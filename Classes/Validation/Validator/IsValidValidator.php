@@ -53,7 +53,7 @@ class IsValidValidator extends \Neos\Flow\Validation\Validator\AbstractValidator
         }
 
         $recaptcha = new \ReCaptcha\ReCaptcha($this->options['secretKey']);
-        $resp = $recaptcha->verify($value, $_SERVER['REMOTE_ADDR']);
+        $resp = $recaptcha->verify($value, $_SERVER['REMOTE_ADDR'] ?? null);
 
         $errorMessage = !empty($this->options['errorMessage']) ? $this->options['errorMessage'] : 'Please check the box "I am not a robot" and try again.';
 
